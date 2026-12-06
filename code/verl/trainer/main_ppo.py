@@ -57,10 +57,12 @@ class RewardManager:
     """The reward manager.
     """
 
-    def __init__(self, tokenizer, num_examine) -> None:
+    def __init__(self, tokenizer, num_examine, dedup_query_terms=False) -> None:
         self.tokenizer = tokenizer
         self.num_examine = num_examine  # the number of batches of decoded responses to print to the console
-        
+        # Score each keyword of a BM25 query once (reward_model.dedup_query_terms).
+        self.dedup_query_terms = dedup_query_terms
+
         # Initialize APIs globally
         self.pubmed_api = None
         self.ctgov_api = None
@@ -110,6 +112,9 @@ class RewardManager:
             route = reward_registry.require_route(data_source)
             compute_score_fn = route.compute_score_fn(data_source)
             extra_kwargs = route.build_kwargs(data_item.non_tensor_batch, data_source, search_apis)
+            if self.dedup_query_terms:
+                reward_registry.require_query_dedup(route, data_source)
+                extra_kwargs['dedup_query_terms'] = True
             score = compute_score_fn(solution_str=sequences_str, ground_truth=ground_truth, **extra_kwargs)
 
             reward_tensor[i, valid_response_length - 1] = score
@@ -216,9 +221,12 @@ def main_task(config):
         role_worker_mapping[Role.RewardModel] = ray.remote(RewardModelWorker)
         mapping[Role.RewardModel] = global_pool_id
 
-    reward_fn = RewardManager(tokenizer=tokenizer, num_examine=0)
+    reward_fn = RewardManager(tokenizer=tokenizer, num_examine=0,
+                              dedup_query_terms=config.reward_model.dedup_query_terms)
 
-    # Note that we always use function-based RM for validation
+    # Note that we always use function-based RM for validation.
+    # Validation always runs the model's query as written (no dedup), so runs with and without
+    # reward_model.dedup_query_terms are measured against the same, unmodified BM25.
     val_reward_fn = RewardManager(tokenizer=tokenizer, num_examine=1)
 
     resource_pool_manager = ResourcePoolManager(resource_pool_spec=resource_pool_spec, mapping=mapping)

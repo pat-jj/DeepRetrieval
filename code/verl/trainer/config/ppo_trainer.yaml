@@ -134,6 +134,10 @@ reward_model:
   ulysses_sequence_parallel_size: 1 # sp size
   use_dynamic_bsz: ${critic.use_dynamic_bsz}
   forward_max_token_len_per_gpu: ${critic.forward_max_token_len_per_gpu}
+  # Training reward only: search each keyword of the model's BM25 query once, so repeating a
+  # keyword no longer raises its weight. Validation always uses the query as written.
+  # Supported data sources: reward_registry.QUERY_DEDUP_MODULES.
+  dedup_query_terms: False
 
 algorithm:
   gamma: 1.0

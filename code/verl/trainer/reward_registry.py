@@ -317,6 +317,20 @@ ROUTES: tuple[RewardRoute, ...] = (
     RewardRoute('spider', _SPARSE + 'spider', sql_kwargs, *_sql_metrics, ('wor', _SPARSE + 'spider_no_reason')),
 )
 
+# Reward modules whose compute_score accepts `dedup_query_terms` (reward_model.dedup_query_terms:
+# search each keyword of the model's BM25 query once; see verl/utils/reward_score/query_terms.py).
+# Draft: only nq_serini so far. PubMed / CTGov run boolean queries, where repeating a term
+# changes nothing, and dense retrievers have no notion of a keyword count.
+QUERY_DEDUP_MODULES = frozenset({_SPARSE + 'nq_serini'})
+
+
+def require_query_dedup(route: RewardRoute, data_source: str) -> None:
+    module = route.module_for(data_source)
+    if module not in QUERY_DEDUP_MODULES:
+        raise NotImplementedError(f"reward_model.dedup_query_terms is not implemented for data_source "
+                                  f"'{data_source}' ({module}); supported: {sorted(QUERY_DEDUP_MODULES)}")
+
+
 # data/sql/sql_all mixes bird and spider, so its train_files path names neither.
 SQL_TRAIN_FILES_MARKER = 'sql'
 

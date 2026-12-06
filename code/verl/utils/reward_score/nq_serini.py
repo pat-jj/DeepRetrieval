@@ -13,6 +13,8 @@ except ImportError:
 from pyserini.eval.evaluate_dpr_retrieval import SimpleTokenizer, has_answers
 from pyserini.search.lucene import LuceneSearcher
 
+from verl.utils.reward_score import query_terms
+
 # Instead of initializing at import time, we'll create a global variable but initialize it later
 _searcher = None
 _tokenizer = SimpleTokenizer()
@@ -140,22 +142,30 @@ def run_index_search_bm25(search_query, topk=50):
     
     return doc_list
     
-def calculate_answer_score_scale(answer_text, label, do_print=False):
-    """Calculate answer score based on answer span rank."""
+def calculate_answer_score_scale(answer_text, label, do_print=False, dedup_query_terms=False):
+    """Calculate answer score based on answer span rank.
+
+    With `dedup_query_terms`, each keyword of the query is searched once (see query_terms).
+    """
     assert isinstance(label, list), f"label must be a list of answer strings, got {type(label).__name__}"
     if len(label) == 0:
         raise ValueError("nq_serini reward got an empty label (no answer strings)")
+    analyze = query_terms.lucene_analyze() if dedup_query_terms else None
     # Malformed model output scores -4.
     try:
         pred_query = json.loads(answer_text)["query"]
     except (json.JSONDecodeError, KeyError, TypeError):
         logger.debug('Error in evaluation: malformed query')
         return -4
-    
+
     # Executing the model's query must never crash training: any failure is logged and scored
     # -4, exactly as before. Misconfiguration was already rejected above.
     try:
-        doc_list = run_index_search_bm25(pred_query, topk=3000)
+        search_query = pred_query
+        if analyze is not None:
+            search_query = query_terms.dedup_query_terms(pred_query, analyze)
+            logger.debug('Deduplicated query: %r -> %r', pred_query, search_query)
+        doc_list = run_index_search_bm25(search_query, topk=3000)
     
         rank = 3001
 
@@ -189,15 +199,13 @@ def calculate_answer_score_scale(answer_text, label, do_print=False):
     return answer_score
 
 
-def compute_score(solution_str, ground_truth):
+def compute_score(solution_str, ground_truth, dedup_query_terms=False):
     """The scoring function for countdown task.
-    
+
     Args:
         solution_str: the solution text
         ground_truth: dictionary containing target number and available numbers
-        method: the method to extract the solution
-        format_score: the score for correct format but wrong answer
-        score: the score for the correct answer
+        dedup_query_terms: search each keyword of the model's query once (reward_model.dedup_query_terms)
     """
 
     # label is a list of groundtruth pmids
@@ -218,7 +226,7 @@ def compute_score(solution_str, ground_truth):
     
     answer_score = 0
     if format_correct and answer_text:
-        answer_score = calculate_answer_score_scale(answer_text, label, do_print)
+        answer_score = calculate_answer_score_scale(answer_text, label, do_print, dedup_query_terms)
 
     total_score = format_score + answer_score
 
