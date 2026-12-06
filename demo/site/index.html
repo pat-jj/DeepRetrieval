@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeepRetrieval BM25 Demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a course talk explaining a training mechanism, every number real
+   IDEA a precision instrument: one long horizontal scale (the pipeline) with a pointer that travels it
+   PICTURE the six-station rollout route, the orange pointer on the active station, its live readout below
+   COLOUR aluminium ground, black ink, one orange pointer for "the relevant passage / the reward"; night graphite
+   TYPE Geist 500 display + Geist text, Geist Mono for model output
+   LAYOUT title + key figures across the top, route full width, readout beneath; phone stacks route as a compact scale */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#0b0b0c,#ececee);--panel:light-dark(#f7f7f8,#1c1d20);--line:light-dark(#c4c6ca,#35373b);--muted:light-dark(#54565b,#a3a5ab);--acc:#ff4f00;--acc2:light-dark(#fff0e8,#3a1f12);--worse:light-dark(#8b8e94,#6c6f75)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:500;font-size:clamp(32px,4.4vw,50px);line-height:1.05;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+h2{font-weight:500;font-size:clamp(24px,2.6vw,32px);line-height:1.1;letter-spacing:-.015em;margin:0 0 10px;text-wrap:balance}
+p{margin:0 0 12px;max-width:68ch}
+.muted{color:var(--muted)}
+.mono,pre,code{font-family:"Geist Mono",ui-monospace,monospace;font-size:14px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+.top{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:32px;align-items:end}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.figs div{background:var(--panel);padding:12px 14px}
+.figs b{display:block;font-size:clamp(24px,2.8vw,34px);font-weight:500;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.figs span{font-size:13px;color:var(--muted)}
+.figs .hl b{color:var(--acc)}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:22px 0 8px}
+.chip,.seg button,.btn{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip:hover,.btn:hover,.seg button:hover{border-color:var(--ink)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;flex-wrap:wrap}
+.seg button{border:0;border-radius:0}
+.seg button[aria-pressed=true]{background:var(--acc);color:#fff}
+.label{font-size:13px;color:var(--muted);margin-right:4px}
+.route{position:relative;margin:26px 0 0;padding:0 2%}
+.rail{position:absolute;left:10%;right:10%;top:21px;height:4px;background:var(--line);border-radius:2px}
+.fill{position:absolute;left:0;top:0;bottom:0;background:var(--ink);border-radius:2px;transition:width .45s ease}
+.stations{position:relative;display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+.st{display:flex;flex-direction:column;align-items:center;gap:8px;background:none;border:0;color:var(--ink);font:inherit;cursor:pointer;padding:0;min-width:44px}
+.st i{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:var(--panel);border:2px solid var(--line);font-style:normal;font-weight:500;font-variant-numeric:tabular-nums;transition:background .3s,border-color .3s,transform .3s}
+.st.done i{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.st.on i{background:var(--acc);color:#fff;border-color:var(--acc);transform:scale(1.15)}
+.st span{font-size:14px;text-align:center;line-height:1.2}
+.st.on span{font-weight:600}
+.readout{margin-top:22px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:clamp(16px,2.4vw,28px);min-height:340px}
+.readout h3{font-size:20px;font-weight:500;margin:0 0 4px}
+.rgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.big{font-size:clamp(22px,2.6vw,30px);line-height:1.2;letter-spacing:-.01em;font-weight:500;margin:6px 0 14px}
+.pill{display:inline-block;font-size:13px;padding:2px 10px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+.pill.ok{border-color:var(--ink)}
+.pill.bad{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.pill.acc{background:var(--acc);color:#fff;border-color:var(--acc)}
+.terms{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}
+.term{font-family:"Geist Mono",monospace;font-size:15px;padding:6px 10px;border-radius:6px;background:var(--bg);border:1px solid var(--line)}
+.term b{color:var(--acc);font-weight:500;margin-left:6px}
+.gone{text-decoration:line-through;color:var(--muted)}
+ol.hits{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+ol.hits li{display:grid;grid-template-columns:2.2em minmax(0,1fr) auto;gap:10px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);font-size:14px;line-height:1.4}
+ol.hits li.rel{border:2px solid var(--acc);background:var(--acc2)}
+ol.hits .r{font-variant-numeric:tabular-nums;color:var(--muted);text-align:right}
+ol.hits .s{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.note{font-size:14px;color:var(--muted)}
+.nav{display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-top:14px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{font-weight:500;text-align:left;color:var(--muted);font-size:13px;border-bottom:1px solid var(--line);padding:8px 8px}
+td{border-bottom:1px solid var(--line);padding:8px 8px;vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.better{color:var(--acc);font-weight:600}
+.worse{color:var(--worse);font-weight:600}
+.alt{background:var(--panel);border-block:1px solid var(--line)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:start}
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px Geist,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+input[type=range]{width:100%;accent-color:var(--acc);height:44px}
+input[type=text],input[type=search],select{font:inherit;font-size:16px;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+.bars{display:grid;gap:10px}
+.bar{display:grid;grid-template-columns:11em minmax(0,1fr) 4.2em;gap:10px;align-items:center;font-size:15px}
+.bar .t{height:26px;background:var(--bg);border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.bar .t i{display:block;height:100%;background:var(--ink)}
+.bar.hl .t i{background:var(--acc)}
+.bar .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stackbar{display:flex;height:34px;border-radius:6px;overflow:hidden;border:1px solid var(--line);margin:8px 0}
+.stackbar div{display:grid;place-items:center;font-size:13px;color:#fff;white-space:nowrap;overflow:hidden}
+.kbd{font-family:"Geist Mono",monospace;font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 5px}
+.scroll{overflow-x:auto}
+details summary{cursor:pointer;min-height:32px}
+footer{font-size:14px;color:var(--muted)}
+footer a{color:var(--ink)}
+@media(max-width:900px){.top{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:720px){.rgrid,.two{grid-template-columns:minmax(0,1fr)}.st span{font-size:12px}}
+@media(max-width:600px){.keys{display:none}.st span{display:none}.st.on span{display:block;position:absolute;top:58px;width:auto;white-space:nowrap}.route{padding-bottom:26px}.bar{grid-template-columns:7.5em minmax(0,1fr) 3.6em;font-size:14px}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--muted);text-align:left;flex:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band" style="padding-bottom:0">
+<div class="wrap top">
+<div>
+<h1>Teaching a 3B model to search with BM25</h1>
+<p>DeepRetrieval: a language model rewrites the user's query, BM25 runs the rewrite over 800,000 MS MARCO passages, and how high the right passage ranks becomes the PPO reward. Step through real rollouts from the two trained checkpoints below.</p>
+</div>
+<div class="figs" aria-label="Test-set nDCG@10, 2,305 queries">
+<div><span>Untrained model</span><b>0.258</b><span>nDCG@10</span></div>
+<div><span>Original query</span><b>0.388</b><span>nDCG@10</span></div>
+<div class="hl"><span>After PPO</span><b>0.397</b><span>nDCG@10</span></div>
+</div>
+</div>
+</header>
+
+<main>
+<section class="band" id="rollout" style="padding-top:12px">
+<div class="wrap">
+<div class="controls" id="exChips" role="group" aria-label="Example query"></div>
+<div class="controls" style="margin-top:0">
+<span class="label">Model</span><div class="seg" id="modelSeg" role="group" aria-label="Model"></div>
+<span class="note keys" style="margin-left:auto">Keys: <span class="kbd">←</span> <span class="kbd">→</span> step, <span class="kbd">1</span>–<span class="kbd">8</span> example, <span class="kbd">U</span> <span class="kbd">N</span> <span class="kbd">C</span> model</span>
+</div>
+<div class="route">
+<div class="rail"><div class="fill" id="fill"></div></div>
+<div class="stations" id="stations"></div>
+</div>
+<div class="readout" id="readout" aria-live="polite"><p class="muted">Loading rollouts…</p></div>
+<div class="nav">
+<button class="btn" id="prev">← Previous step</button>
+<button class="btn" id="play">Play</button>
+<button class="btn" id="next">Next step →</button>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="reward">
+<div class="wrap two">
+<div>
+<h2>The reward is the ranking, nothing else</h2>
+<p>Each rewrite is scored by nDCG@10 of BM25's ranking: a relevant passage at rank <i>r</i> counts 1/log₂(<i>r</i>+1), so rank 1 is worth 1.0 and rank 10 about 0.29. A well-formed answer that finds something earns 0.1 on top. Nothing in the top 10 earns 0, and broken tags or JSON earn −2.</p>
+<p>That −2 is why the format is learned first. After that, the only way up is to move the right passage higher.</p>
+<label for="rank" class="label">Rank of the relevant passage: <b id="rankLbl">1</b></label>
+<input type="range" id="rank" min="1" max="11" value="1">
+<label class="note" style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="fmt" style="width:20px;height:20px"> The answer has a format error</label>
+<div class="big" id="rewardOut"></div>
+</div>
+<div class="fig" id="rfig"><svg id="rsvg" role="img" aria-label="Reward by rank of the relevant passage"></svg></div>
+</div>
+</section>
+
+<section class="band" id="loophole">
+<div class="wrap two">
+<div>
+<h2>The loophole we tested: repeat a word to boost it</h2>
+<p>Anserini's default BM25 query weights each term by how often it appears in the query, so <code>flu flu vaccine</code> searches <code>flu</code> at weight 2. A policy could learn to repeat words to game the ranking. The <b>count_once</b> run closes that loophole: every distinct term is searched once.</p>
+<label for="toy" class="label">Try a query (an untrained-model rewrite is preloaded)</label>
+<input type="text" id="toy" value="(crust AND mantle) OR (continental crust AND upper mantle) OR (oceanic crust AND lower mantle)">
+<p class="note" style="margin-top:6px">Simplified analyzer: lowercase and Lucene's English stopwords. The real one also stems (cycles → cycl). <span id="toyIgnored"></span></p>
+<div class="scroll"><table id="toyTbl"></table></div>
+</div>
+<div>
+<h3 style="font-weight:500;margin:0 0 12px">Queries that repeat a term</h3>
+<div class="bars" id="repBars"></div>
+<p style="margin-top:16px">The untrained model repeats terms in 42% of its rewrites. PPO removed almost all of that under <i>both</i> rewards, ending below the 5.2% of the original queries. With nothing left to exploit, closing the loophole changed nothing: count_once minus normal is <b>−0.0006</b> nDCG@10 (95% CI −0.0058 to +0.0047).</p>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="results">
+<div class="wrap two">
+<div>
+<h2>PPO beats the original queries; the untrained model loses to them</h2>
+<div class="bars" id="ndcgBars"></div>
+<p class="note" style="margin-top:10px">Test set: all 2,305 MS MARCO-Science dev queries, BM25 k1 0.9, b 0.4. Checkpoints picked on 500 held-out training queries.</p>
+</div>
+<div>
+<h3 style="font-weight:500;margin:0 0 6px">Per query, against the original query (normal run)</h3>
+<div class="stackbar" id="wl"></div>
+<p class="note" id="wlNote"></p>
+<div class="scroll"><table>
+<thead><tr><th>Rewrite statistic</th><th class="n">Original</th><th class="n">Untrained</th><th class="n">normal</th><th class="n">count_once</th></tr></thead>
+<tbody>
+<tr><td>Terms per query</td><td class="n">5.22</td><td class="n">6.63</td><td class="n">4.04</td><td class="n">3.85</td></tr>
+<tr><td>Reasoning length (chars)</td><td class="n">–</td><td class="n">579</td><td class="n">183</td><td class="n">253</td></tr>
+<tr><td>Format errors</td><td class="n">–</td><td class="n">1.3%</td><td class="n">0%</td><td class="n">0%</td></tr>
+</tbody></table></div>
+<p style="margin-top:12px">The trained model writes shorter keyword queries, fixes typos and drops question words. The prompt asks for Boolean operators, but BM25 drops <code>AND</code>, <code>OR</code> and <code>NOT</code> as stopwords, so they cost nothing and do nothing.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="explore">
+<div class="wrap">
+<h2>Every test query</h2>
+<p>Rank of the relevant passage for the original query and for each trained model's rewrite. A dash means it was not in the top 1,000. Orange: better than the original. Grey: worse.</p>
+<div class="controls" style="margin-top:8px">
+<div style="flex:2 1 260px"><label for="q" class="label">Search queries and rewrites</label><input type="search" id="q" placeholder="e.g. volcano"></div>
+<div style="flex:1 1 200px"><label for="filt" class="label">Show</label><select id="filt"><option value="all">All queries</option><option value="better">Rewrite helped (normal)</option><option value="worse">Rewrite hurt (normal)</option><option value="split">The two runs disagree</option></select></div>
+</div>
+<div class="scroll"><table class="stack" id="exTbl"></table></div>
+<div class="nav"><button class="btn" id="pgPrev">← Previous</button><span class="note" id="pgInfo"></span><button class="btn" id="pgNext">Next →</button></div>
+</div>
+</section>
+</main>
+
+<footer class="band alt">
+<div class="wrap">
+<p>Models: <a href="https://huggingface.co/objones25/drbm25-qwen2.5-3b-normal">drbm25-qwen2.5-3b-normal</a> (best step 1550) and <a href="https://huggingface.co/objones25/drbm25-qwen2.5-3b-count_once">drbm25-qwen2.5-3b-count_once</a> (best step 1350), full PPO fine-tunes of Qwen2.5-3B-Instruct. Headline figures and statistics come from each model's <code>provenance/report.md</code>. Rankings and passages come from a rebuilt BM25 index that reproduces every recorded nDCG@10 (2,305 queries, both runs, both scoring modes, no mismatch). The reasoning text was regenerated greedily in fp16 with the exact training prompt; each trained trace shown ends in the same rewrite as the recorded evaluation.</p>
+</div>
+</footer>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const STOP = new Set('a an and are as at be but by for if in into is it no not of on or such that the their then there these they this to was will with'.split(' '));
+const STATIONS = ['User query', 'Model thinks', 'Rewrite', 'BM25 terms', 'Top 10', 'Reward'];
+const MODELS = [['untrained', 'Untrained'], ['normal', 'PPO normal'], ['count_once', 'PPO count_once']];
+const CURATED = [['dev-1847', 'Fixes typos'], ['dev-355', 'Drops question words'], ['dev-663', '“How far” → “distance”'], ['dev-1976', 'Lost → rank 1'], ['dev-7', 'Keeps a good query'], ['dev-1376', 'Misspells a drug'], ['dev-487', 'Typo costs the hit'], ['dev-1571', 'fibre → Fiber hurts']];
+const S = {ex: 0, model: 'normal', step: 0};
+let EXAMPLES = [], PROMPT = '', timer = null;
+
+const fmtRank = r => r == null ? '—' : String(r);
+const rankText = r => r == null ? 'not in the top 1,000' : `rank ${r}`;
+const cur = () => EXAMPLES[S.ex];
+const src = () => cur().sources[S.model];
+const nd = x => x.toFixed(3);
+
+function renderChips() {
+  $('#exChips').innerHTML = '<span class="label">Example</span>' + EXAMPLES.map((e, i) =>
+    `<button class="chip" data-i="${i}" aria-pressed="${i === S.ex}">${esc(e.label)}</button>`).join('');
+  $('#modelSeg').innerHTML = MODELS.map(([k, n]) => `<button data-m="${k}" aria-pressed="${k === S.model}">${n}</button>`).join('');
+  $('#stations').innerHTML = STATIONS.map((n, i) =>
+    `<button class="st ${i < S.step ? 'done' : ''} ${i === S.step ? 'on' : ''}" data-s="${i}" aria-label="Step ${i + 1}: ${n}"><i>${i + 1}</i><span>${n}</span></button>`).join('');
+  $('#fill').style.width = (S.step / (STATIONS.length - 1) * 100) + '%';
+}
+
+function termCounts(terms) {
+  const m = new Map();
+  terms.forEach(t => m.set(t, (m.get(t) || 0) + 1));
+  return [...m];
+}
+
+function stationHTML() {
+  const e = cur(), s = src(), name = MODELS.find(m => m[0] === S.model)[1];
+  const rel = e.relevant[0];
+  switch (S.step) {
+    case 0: return `<div class="rgrid"><div><h3>What the user typed</h3><div class="big">${esc(e.query)}</div>
+      <p class="note">Query ${esc(e.qid)} from the MS MARCO-Science dev set. The original query puts the relevant passage at <b>${rankText(e.sources.original.rank_normal)}</b>.</p>
+      <details><summary class="note">Show the full training prompt</summary><pre>${esc(PROMPT.replace('{query}', e.query))}</pre></details></div>
+      <div><h3>The passage it should find</h3><p class="note">Passage ${esc(rel.id)}, labelled relevant by MS MARCO</p><pre style="font-family:Geist,sans-serif;font-size:15px">${esc(rel.text)}…</pre></div></div>`;
+    case 1: return `<h3>${name}: reasoning inside &lt;think&gt;</h3>
+      <p class="note">${s.think.length} characters. The untrained model writes about 3× more reasoning than the PPO model (579 vs 183 characters on average).</p>
+      <pre>${esc(s.think)}</pre>`;
+    case 2: {
+      const ok = !s.format_error;
+      return `<div class="rgrid"><div><h3>${name}: the final answer</h3>
+        <pre>${esc(s.response.slice(s.response.indexOf('</think>')))}</pre></div>
+        <div><h3>Format check</h3>
+        <p>${ok ? '<span class="pill ok">Passes</span>' : `<span class="pill bad">Fails: ${esc(s.format_error)}</span>`}</p>
+        <p class="note">Exactly one &lt;/think&gt;, &lt;answer&gt; and &lt;/answer&gt;, in that order, around a JSON object whose "query" is a string. Anything else scores −2 and never reaches the search engine.</p>
+        ${ok ? `<p class="note">Rewrite sent to BM25</p><div class="big">${esc(s.rewrite)}</div>` : ''}</div></div>`;
+    }
+    case 3: {
+      if (s.format_error) return `<h3>No search</h3><p>The answer failed the format check, so nothing is searched.</p>`;
+      const words = s.rewrite.split(/\s+/).filter(Boolean);
+      const dropped = [...new Set(words.map(w => w.replace(/[^\w]/g, '').toLowerCase()).filter(w => w && STOP.has(w)))];
+      const counts = termCounts(s.terms), rep = counts.some(([, c]) => c > 1);
+      return `<h3>What BM25 actually searches</h3>
+        <p class="note">Lucene lowercases, drops English stopwords and stems. Boolean operators are stopwords here, so the query becomes a bag of terms.</p>
+        <div class="terms">${counts.map(([t, c]) => `<span class="term">${esc(t)}${c > 1 ? `<b>×${c}</b>` : ''}</span>`).join('')}</div>
+        ${dropped.length ? `<p class="note">Dropped: ${dropped.map(w => `<span class="gone mono">${esc(w)}</span>`).join(', ')}</p>` : ''}
+        <p>${rep ? 'Some terms repeat. Normal BM25 weights them by their count, count_once searches each once.' : 'No term repeats, so normal and count_once BM25 rank identically here.'}</p>`;
+    }
+    case 4: {
+      if (s.format_error) return `<h3>No ranking</h3><p>A format error ends the rollout before retrieval.</p>`;
+      const inTop = s.top.some(h => h.rel);
+      return `<h3>BM25 top 10 for "${esc(s.rewrite)}"</h3>
+        <p class="note">${inTop ? 'The relevant passage is outlined in orange.' : `The relevant passage is ${rankText(s.rank_normal)}, outside the top 10.`}</p>
+        <ol class="hits">${s.top.map((h, i) => `<li class="${h.rel ? 'rel' : ''}"><span class="r">${i + 1}</span><span>${esc(h.text.slice(0, 170))}…</span><span class="s">${h.score.toFixed(1)}</span></li>`).join('')}</ol>`;
+    }
+    default: {
+      const rows = [['original', 'Original query'], ...MODELS].map(([k, n]) => {
+        const x = e.sources[k];
+        return `<tr${k === S.model ? ' style="background:var(--acc2)"' : ''}><td data-l="Source">${n}</td><td data-l="Query">${esc(x.rewrite ?? '(format error)')}</td><td class="n" data-l="Rank">${fmtRank(x.rank_normal)}</td><td class="n" data-l="nDCG@10">${nd(x.ndcg_normal)}</td><td class="n" data-l="Reward">${x.reward.toFixed(2)}</td></tr>`;
+      }).join('');
+      const formula = s.format_error ? 'format error → −2' : s.ndcg_normal > 0
+        ? `0.1 + nDCG@10 ${nd(s.ndcg_normal)} = ${s.reward.toFixed(3)}` : 'nothing relevant in the top 10 → 0';
+      return `<div class="rgrid"><div><h3>${name}: reward</h3><div class="big" style="font-size:clamp(40px,6vw,64px);color:var(--acc)">${s.reward.toFixed(2)}</div>
+        <p>${formula}</p><p class="note">During training this number is put on the last token of the response. PPO's critic and GAE spread it back over the tokens, and the policy is nudged toward responses that scored above the critic's expectation.</p></div>
+        <div class="scroll"><table class="stack"><thead><tr><th>Source</th><th>Query</th><th class="n">Rank</th><th class="n">nDCG@10</th><th class="n">Reward</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+    }
+  }
+}
+
+function render() {
+  if (!EXAMPLES.length) return;
+  renderChips();
+  $('#readout').innerHTML = stationHTML();
+  $('#play').textContent = timer ? 'Pause' : 'Play';
+}
+const go = d => { S.step = Math.max(0, Math.min(STATIONS.length - 1, S.step + d)); render(); };
+function stopPlay() { clearInterval(timer); timer = null; }
+
+$('#exChips').addEventListener('click', ev => { const b = ev.target.closest('[data-i]'); if (b) { S.ex = +b.dataset.i; S.step = 0; render(); } });
+$('#modelSeg').addEventListener('click', ev => { const b = ev.target.closest('[data-m]'); if (b) { S.model = b.dataset.m; render(); } });
+$('#stations').addEventListener('click', ev => { const b = ev.target.closest('[data-s]'); if (b) { S.step = +b.dataset.s; render(); } });
+$('#prev').addEventListener('click', () => { stopPlay(); go(-1); });
+$('#next').addEventListener('click', () => { stopPlay(); go(1); });
+$('#play').addEventListener('click', () => {
+  if (timer) { stopPlay(); render(); return; }
+  if (S.step === STATIONS.length - 1) S.step = -1;
+  timer = setInterval(() => { if (S.step >= STATIONS.length - 1) { stopPlay(); render(); } else go(1); }, 2600);
+  go(1);
+});
+document.addEventListener('keydown', ev => {
+  if (ev.target.closest('input,select,textarea') || ev.metaKey || ev.ctrlKey || ev.altKey || !EXAMPLES.length) return;
+  const k = ev.key.toLowerCase();
+  if (k === 'arrowright') { stopPlay(); go(1); ev.preventDefault(); }
+  else if (k === 'arrowleft') { stopPlay(); go(-1); ev.preventDefault(); }
+  else if (/^[1-9]$/.test(k) && +k <= EXAMPLES.length) { S.ex = +k - 1; S.step = 0; render(); }
+  else if (k === 'u' || k === 'n' || k === 'c') { S.model = {u: 'untrained', n: 'normal', c: 'count_once'}[k]; render(); }
+});
+
+/* Reward curve */
+const rewardAt = r => r > 10 ? 0 : 0.1 + 1 / Math.log2(r + 1);
+const rsvg = $('#rsvg');
+function drawReward() {
+  const W = rsvg.clientWidth, H = rsvg.clientHeight, r = +$('#rank').value, fe = $('#fmt').checked;
+  const m = {l: 44, r: 16, t: 20, b: 40}, iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const x = i => m.l + (i - 0.5) / 11 * iw, y = v => m.t + (1 - (v + 2) / 3.2) * ih;
+  let g = [-2, -1, 0, 0.5, 1].map(v => `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${m.l - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('');
+  for (let i = 1; i <= 11; i++) {
+    const v = rewardAt(i), on = i === r && !fe, bw = Math.max(6, iw / 11 * 0.62);
+    g += `<rect x="${x(i) - bw / 2}" y="${Math.min(y(v), y(0))}" width="${bw}" height="${Math.max(2, Math.abs(y(0) - y(v)))}" fill="${on ? 'var(--acc)' : 'var(--ink)'}" opacity="${on ? 1 : 0.8}"/>`;
+    if (W >= 520 || i % 2 === 1 || i === 11) g += `<text x="${x(i)}" y="${H - m.b + 18}" text-anchor="middle">${i === 11 ? '>10' : i}</text>`;
+  }
+  g += `<rect x="${m.l}" y="${y(0)}" width="${iw}" height="${y(-2) - y(0)}" fill="${fe ? 'var(--acc)' : 'var(--line)'}" opacity="${fe ? 0.85 : 0.35}"/>`;
+  g += `<text x="${m.l + iw / 2}" y="${(y(0) + y(-2)) / 2 + 4}" text-anchor="middle">Format error: −2 at any rank</text>`;
+  g += `<text x="${m.l + iw / 2}" y="${H - 6}" text-anchor="middle">Rank of the relevant passage</text>`;
+  rsvg.innerHTML = g;
+  $('#rankLbl').textContent = r > 10 ? 'not in the top 10' : r;
+  const v = fe ? -2 : rewardAt(r);
+  $('#rewardOut').innerHTML = `Reward <span style="color:var(--acc)">${v.toFixed(2)}</span>` + (fe ? '' : r > 10 ? ' <span class="note">(nDCG@10 = 0)</span>' : ` <span class="note">(nDCG@10 = ${(1 / Math.log2(r + 1)).toFixed(2)})</span>`);
+}
+const roR = new ResizeObserver(drawReward); roR.observe(rsvg);
+$('#rank').addEventListener('input', drawReward);
+$('#fmt').addEventListener('change', drawReward);
+
+/* Loophole toy */
+function drawToy() {
+  const words = ($('#toy').value.toLowerCase().match(/\w+/g) || []);
+  const kept = words.filter(w => !STOP.has(w)), ignored = [...new Set(words.filter(w => STOP.has(w)))];
+  const counts = termCounts(kept).sort((a, b) => b[1] - a[1]), max = Math.max(1, ...counts.map(c => c[1]));
+  $('#toyIgnored').textContent = ignored.length ? `Ignored here: ${ignored.join(', ')}.` : '';
+  $('#toyTbl').innerHTML = counts.length ? `<thead><tr><th>Term</th><th>Weight in normal BM25</th><th>count_once</th></tr></thead><tbody>` + counts.map(([t, c]) =>
+    `<tr><td class="mono">${esc(t)}</td><td><div class="bar" style="grid-template-columns:minmax(0,1fr) 2.5em"><div class="t"><i style="width:${c / max * 100}%;${c > 1 ? 'background:var(--acc)' : ''}"></i></div><span class="v">×${c}</span></div></td><td class="n">×1</td></tr>`).join('') + '</tbody>'
+    : '<tbody><tr><td class="note">No searchable terms.</td></tr></tbody>';
+}
+$('#toy').addEventListener('input', drawToy);
+drawToy();
+
+/* Static result bars */
+const bars = (el, rows, max, fmt) => { el.innerHTML = rows.map(([n, v, hl]) => `<div class="bar ${hl ? 'hl' : ''}"><span>${n}</span><div class="t"><i style="width:${v / max * 100}%"></i></div><span class="v">${fmt(v)}</span></div>`).join(''); };
+bars($('#repBars'), [['Original queries', 0.052], ['Untrained model', 0.417, true], ['PPO normal', 0.043], ['PPO count_once', 0.037]], 0.45, v => Math.round(v * 1000) / 10 + '%');
+bars($('#ndcgBars'), [['Untrained model', 0.2575], ['Original query', 0.3877], ['PPO normal', 0.3967, true], ['PPO count_once', 0.3961, true]], 0.42, v => v.toFixed(4));
+
+/* Explorer */
+let ROWS = [], page = 0;
+const PAGE = 25;
+const cls = (a, b) => a > b + 1e-9 ? 'better' : a < b - 1e-9 ? 'worse' : '';
+function filtered() {
+  const q = $('#q').value.trim().toLowerCase(), f = $('#filt').value;
+  return ROWS.filter(r => {
+    if (q && !(r[1].toLowerCase().includes(q) || (r[4] || '').toLowerCase().includes(q) || (r[7] || '').toLowerCase().includes(q))) return false;
+    if (f === 'better') return r[6] > r[3] + 1e-9;
+    if (f === 'worse') return r[6] < r[3] - 1e-9;
+    if (f === 'split') return Math.abs(r[6] - r[9]) > 1e-9;
+    return true;
+  });
+}
+function drawTable() {
+  const rows = filtered(), pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  page = Math.min(page, pages - 1);
+  const slice = rows.slice(page * PAGE, page * PAGE + PAGE);
+  $('#exTbl').innerHTML = `<thead><tr><th class="n">#</th><th>Original query</th><th class="n">Rank</th><th>PPO normal rewrite</th><th class="n">Rank</th><th>PPO count_once rewrite</th><th class="n">Rank</th></tr></thead><tbody>` +
+    (slice.length ? slice.map(r => `<tr><td class="n" data-l="#">${r[0]}</td><td data-l="Original">${esc(r[1])}</td><td class="n" data-l="Rank">${fmtRank(r[2])}</td><td data-l="normal">${esc(r[4] ?? '(format error)')}</td><td class="n ${cls(r[6], r[3])}" data-l="Rank">${fmtRank(r[5])}</td><td data-l="count_once">${esc(r[7] ?? '(format error)')}</td><td class="n ${cls(r[9], r[3])}" data-l="Rank">${fmtRank(r[8])}</td></tr>`).join('')
+      : '<tr><td colspan="7" class="note">No query matches.</td></tr>') + '</tbody>';
+  $('#pgInfo').textContent = `${rows.length.toLocaleString()} queries, page ${page + 1} of ${pages}`;
+  $('#pgPrev').disabled = page === 0; $('#pgNext').disabled = page >= pages - 1;
+}
+$('#q').addEventListener('input', () => { page = 0; drawTable(); });
+$('#filt').addEventListener('change', () => { page = 0; drawTable(); });
+$('#pgPrev').addEventListener('click', () => { page--; drawTable(); });
+$('#pgNext').addEventListener('click', () => { page++; drawTable(); });
+
+function winLoss() {
+  const b = ROWS.filter(r => r[6] > r[3] + 1e-9).length, w = ROWS.filter(r => r[6] < r[3] - 1e-9).length, s = ROWS.length - b - w;
+  const pct = n => n / ROWS.length * 100;
+  $('#wl').innerHTML = `<div style="width:${pct(b)}%;background:var(--acc)">${b} better</div><div style="width:${pct(s)}%;background:color-mix(in srgb,var(--ink) 55%,transparent)">${s.toLocaleString()} same</div><div style="width:${pct(w)}%;background:var(--worse)">${w}</div>`;
+  $('#wlNote').textContent = `Better on ${b} queries, worse on ${w}, unchanged on ${s.toLocaleString()} (nDCG@10 per query).`;
+}
+
+fetch('showcase.json').then(r => r.json()).then(d => {
+  PROMPT = d.prompt_template;
+  const byId = new Map(d.examples.map(e => [e.qid, e]));
+  EXAMPLES = CURATED.filter(([id]) => byId.has(id)).map(([id, label]) => ({...byId.get(id), label}));
+  render();
+}).catch(() => { $('#readout').innerHTML = '<p>Could not load showcase.json. Serve this folder over HTTP (python3 -m http.server) rather than opening the file directly.</p>'; });
+fetch('explorer.json').then(r => r.json()).then(d => { ROWS = d; drawTable(); winLoss(); })
+  .catch(() => { $('#exTbl').innerHTML = '<tbody><tr><td>Could not load explorer.json.</td></tr></tbody>'; });
+}
+</script>
+</body>
+</html>

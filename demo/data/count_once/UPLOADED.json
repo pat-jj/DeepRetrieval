@@ -1,0 +1,63 @@
+{
+  "best_step": 1350,
+  "files": {
+    "LICENSE": {
+      "sha256": "ef52482bb785733093dc9a2e8edd8e764c77d12d8e9d8f10a80c9b547d32d0f9",
+      "size": 7388
+    },
+    "NOTICE": {
+      "sha256": "b9714db3499a9b07fcacbe36d446de1d05dd9f819f4156693724515ad9c753c9",
+      "size": 110
+    },
+    "README.md": {
+      "sha256": "b08330c1f115881688a9a3a838a0630e410325ae272e5a1b0fee4e12952ef13f",
+      "size": 2134
+    },
+    "config.json": {
+      "sha256": "eed00b17e22553979d090fa492e587e92885e328914c8e0b0b78f0a0d3576b3b",
+      "size": 661
+    },
+    "generation_config.json": {
+      "sha256": "ea35dfb6fc5051b01114f9b995820d55dab01ed33ee490f6378b442af82c09f9",
+      "size": 242
+    },
+    "merges.txt": {
+      "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+      "size": 1671839
+    },
+    "model.safetensors": {
+      "sha256": "e18a0ad8b39bc6e9484c907f95e2d671daa89aa69eb4bec14be1da0e8c3e6182",
+      "size": 6794257088
+    },
+    "provenance/best_meta.json": {
+      "sha256": "6eaedc805fcef4d29705c7e01b6fba900a2519405e0ac0d7abd8eaf9017d2945",
+      "size": 542
+    },
+    "provenance/report.md": {
+      "sha256": "c9dfb731b9738ba5bc20c5568ed583d2b52a95967185e0ac2308694f488ae2e7",
+      "size": 2316
+    },
+    "provenance/run_manifest.json": {
+      "sha256": "e67301cc08295d2a43102509cfad820b009a38cd6bc55406aca8394c11b7ed48",
+      "size": 17284
+    },
+    "provenance/trained-count_once.jsonl": {
+      "sha256": "19a4f298ebbe8727ef3b9e6f61d40996ff55b44222f9c64fbb4ce3dafd88ee24",
+      "size": 756224
+    },
+    "tokenizer.json": {
+      "sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "size": 7031645
+    },
+    "tokenizer_config.json": {
+      "sha256": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583",
+      "size": 7305
+    },
+    "vocab.json": {
+      "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+      "size": 2776833
+    }
+  },
+  "repo_id": "objones25/drbm25-qwen2.5-3b-count_once",
+  "reward_mode": "count_once"
+}
